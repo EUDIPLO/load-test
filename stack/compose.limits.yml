@@ -1,5 +1,5 @@
-# Resource limits for the load-test stack, applied by run-all.sh on top of
-# deployment/docker-compose/docker-compose.yml when it starts the stack.
+# Resource limits for the local stack, applied by run-all.sh on top of
+# docker-compose.yml when it starts the stack.
 #
 # Without limits the backend, the database and k6 compete for the same CPUs
 # and a latency change cannot be attributed: was the backend slower, or did

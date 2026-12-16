@@ -1,0 +1,27 @@
+# Updates the base images of the Dockerfile and the GitHub Actions of the
+# workflows. Both are pinned by digest or commit SHA (OpenSSF Scorecard);
+# Dependabot keeps the tag or version comment next to the pin current.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: chore
+      include: scope
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: chore
+      include: scope

@@ -1,0 +1,40 @@
+# Local stack of the load test suite: one EUDIPLO backend and PostgreSQL.
+#
+# run-all.sh starts it when no backend answers at HEALTH_URL. By hand:
+#
+#   docker compose -f stack/docker-compose.yml up -d
+#
+# The backend imports the tenant in ./config (EUDIPLO_CONFIG_DIR) on startup.
+# Nothing is kept: `down --volumes` removes the database.
+
+services:
+  eudiplo:
+    image: ${EUDIPLO_IMAGE:-ghcr.io/eudiplo/eudiplo:latest}
+    env_file:
+      - ${EUDIPLO_ENV_FILE:-./stack.env}
+    ports:
+      - '${EUDIPLO_BIND_ADDRESS:-127.0.0.1}:3000:3000'
+    volumes:
+      # Read-only: the backend keeps its own data in the image's /app/config.
+      - ${EUDIPLO_CONFIG_DIR:-./config}:/tenants:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:3000/health']
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: eudiplo
+      POSTGRES_PASSWORD: eudiplo
+      POSTGRES_DB: eudiplo
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U eudiplo -d eudiplo']
+      interval: 5s
+      timeout: 5s
+      retries: 12

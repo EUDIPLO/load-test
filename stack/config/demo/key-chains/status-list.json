@@ -1,0 +1,28 @@
+{
+  "$schema": "https://eudiplo.dev/schemas/v5/KeyChainConfigFile.schema.json",
+  "metadata": {
+    "generation": 1
+  },
+  "spec": {
+    "id": "dbb65456-c358-46c1-bb5b-c777ef72c1d4",
+    "description": "key for status list signing",
+    "usageType": "statusList",
+    "keySource": {
+      "type": "private-jwk",
+      "jwk": {
+        "crv": "P-256",
+        "d": "iAUEObUwUI-QDXsFYH9SLm7D-yuEUsOD73YG_jBgLGk",
+        "kty": "EC",
+        "x": "sSdNHYiCOK0E8lNE9rUQLUN3MbVeDnxjRwVwRiI9BqY",
+        "y": "xRP83r38x_MYGsteGhUW25Q0XVXA-ZRXlP38a8URPDg",
+        "alg": "ES256"
+      }
+    },
+    "kmsProvider": "db",
+    "rotationPolicy": {
+      "certValidityDays": 30,
+      "enabled": true,
+      "intervalDays": 20
+    }
+  }
+}

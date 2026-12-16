@@ -13,26 +13,19 @@
 
 import http from 'k6/http';
 import { envNumber } from '../helpers.ts';
+import { issuanceOfferRequest, presentationRequestRequest, sessionCreated } from '../operator.ts';
 import type { FlowContext } from './context.ts';
-import { issuanceOfferBody } from './issuance.ts';
-import { presentationOfferBody } from './presentation.ts';
 
 export function seedSessions(ctx: FlowContext, adminToken: string): void {
     const total = envNumber('SEED_SESSIONS', 0);
     if (total <= 0) return;
     const batchSize = Math.max(1, envNumber('SEED_BATCH_SIZE', 50));
 
-    const params = {
-        headers: {
-            Authorization: `Bearer ${adminToken}`,
-            'Content-Type': 'application/json',
-        },
-        tags: { stage: 'seed' },
-    };
-    // The same request bodies as the measured flows, so seeded sessions look
-    // like real ones.
-    const issuanceOffer = JSON.stringify(issuanceOfferBody(ctx));
-    const presentationOffer = JSON.stringify(presentationOfferBody(ctx));
+    // The same requests as the measured flows, so seeded sessions look like
+    // real ones.
+    const tags = { stage: 'seed' };
+    const issuanceOffer = issuanceOfferRequest(ctx, adminToken, tags);
+    const presentationRequest = presentationRequestRequest(ctx, adminToken, tags);
 
     let created = 0;
     let failed = 0;
@@ -42,15 +35,10 @@ export function seedSessions(ctx: FlowContext, adminToken: string): void {
         const requests = [];
         for (let i = 0; i < n; i++) {
             const issuance = (created + failed + i) % 2 === 0;
-            requests.push({
-                method: 'POST',
-                url: issuance ? `${ctx.baseUrl}/api/issuer/offer` : `${ctx.baseUrl}/api/verifier/offer`,
-                body: issuance ? issuanceOffer : presentationOffer,
-                params,
-            });
+            requests.push(issuance ? issuanceOffer : presentationRequest);
         }
         for (const res of http.batch(requests)) {
-            if (res.status === 201) created++;
+            if (sessionCreated(res)) created++;
             else failed++;
         }
     }

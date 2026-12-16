@@ -1,13 +1,13 @@
 /**
  * OID4VP presentation flow, verifier and wallet side.
  *
- *   1. Operator creates a presentation request     (POST /api/verifier/offer)
- *   2. Wallet fetches the request object            (GET  /presentations/:nonce/oid4vp/request)
+ *   1. Operator creates a presentation request     (operator.ts)
+ *   2. Wallet fetches the request object            (GET  request_uri)
  *   3. Wallet builds an SD-JWT presentation with the claims the DCQL query
  *      asks for, adds a Key Binding JWT, encrypts the response for the
  *      verifier (ECDH-ES, direct_post.jwt) and posts it
- *                                                   (POST /presentations/:nonce/oid4vp)
- *   4. Optionally the operator reads the session result (GET /session/:id)
+ *                                                   (POST response_uri)
+ *   4. Optionally the operator reads the session result (operator.ts)
  *
  * Step 3 is where the verifier does its work: signature and key-binding
  * verification, trust-list and status-list checks, DCQL evaluation.
@@ -15,7 +15,9 @@
 
 import http from 'k6/http';
 import { check, fail, group } from 'k6';
-import { assertStatus, authParams, envBool, parseQueryString, thinkTime } from '../helpers.ts';
+import { assertStatus, envBool, parseQueryString, thinkTime } from '../helpers.ts';
+import * as operator from '../operator.ts';
+import type { OperatorOffer } from '../operator.ts';
 import {
     addKeyBinding,
     decodeJwtPayload,
@@ -25,11 +27,6 @@ import {
     selectDisclosures,
 } from '../crypto.ts';
 import { type FlowContext, type HolderKeys, stage } from './context.ts';
-
-interface PresentationOffer {
-    session: string;
-    uri: string;
-}
 
 interface DcqlClaimQuery {
     id?: string;
@@ -60,32 +57,17 @@ export interface PresentationResult {
     sessionId: string;
 }
 
-/** Request body of the operator's presentation request. */
-export function presentationOfferBody(ctx: FlowContext): Record<string, unknown> {
-    return { response_type: 'uri', requestId: ctx.requestId };
-}
-
-/** Create the presentation request and return its session and offer URI. */
-export function createPresentationRequest(ctx: FlowContext, adminToken: string): PresentationOffer {
-    let offer!: PresentationOffer;
+/** Create the presentation request and return its session and request URI. */
+export function createPresentationRequest(ctx: FlowContext, adminToken: string): OperatorOffer {
+    let offer!: OperatorOffer;
     group('create_presentation_offer', () => {
-        const res = http.post(
-            `${ctx.baseUrl}/api/verifier/offer`,
-            JSON.stringify(presentationOfferBody(ctx)),
-            authParams(adminToken, stage(ctx, 'vp_offer')),
-        );
-        assertStatus(res, 201, 'create presentation offer');
-        offer = res.json() as PresentationOffer;
-        check(offer, {
-            'session ID present': (o) => typeof o.session === 'string' && o.session.length > 0,
-            'offer URI present': (o) => typeof o.uri === 'string' && o.uri.startsWith('openid4vp://'),
-        });
+        offer = operator.createPresentationRequest(ctx, adminToken, stage(ctx, 'vp_offer'));
     });
     return offer;
 }
 
 /** Fetch the signed request object the offer URI points to. */
-export function fetchRequestObject(ctx: FlowContext, offer: PresentationOffer): RequestObject {
+export function fetchRequestObject(ctx: FlowContext, offer: OperatorOffer): RequestObject {
     let requestObject!: RequestObject;
     group('fetch_request_object', () => {
         // The wallet-facing URL carries the wallet nonce, not the session ID
@@ -174,31 +156,6 @@ export function submitAuthorizationResponse(
     });
 }
 
-interface SessionView {
-    status?: string;
-    failureCode?: string;
-    errorReason?: string;
-}
-
-/** The operator's view of a session, or undefined when it cannot be read. */
-function getSession(
-    ctx: FlowContext,
-    adminToken: string,
-    sessionId: string,
-    stageName: string,
-): { res: ReturnType<typeof http.get>; session?: SessionView } {
-    const res = http.get(
-        `${ctx.baseUrl}/api/session/${sessionId}`,
-        authParams(adminToken, stage(ctx, stageName)),
-    );
-    if (res.status !== 200) return { res };
-    try {
-        return { res, session: res.json() as SessionView };
-    } catch {
-        return { res };
-    }
-}
-
 /**
  * Why a rejected response failed, as `"; verifier: <failureCode>: <errorReason>"`
  * when the verifier marked the session failed, `"; session: <status>"` when it
@@ -206,7 +163,7 @@ function getSession(
  * the session cannot be read.
  */
 export function sessionFailure(ctx: FlowContext, adminToken: string, sessionId: string): string {
-    const { session } = getSession(ctx, adminToken, sessionId, 'vp_diagnose');
+    const { session } = operator.readSession(ctx, adminToken, sessionId, stage(ctx, 'vp_diagnose'));
     if (!session) return '';
     if (session.status !== 'failed') return `; session: ${session.status ?? 'unknown'}`;
     const code = session.failureCode ?? 'failed';
@@ -216,7 +173,7 @@ export function sessionFailure(ctx: FlowContext, adminToken: string, sessionId: 
 /** Read the session the operator sees and check that verification succeeded. */
 export function checkSessionResult(ctx: FlowContext, adminToken: string, sessionId: string): void {
     group('session_result', () => {
-        const { res, session } = getSession(ctx, adminToken, sessionId, 'vp_session');
+        const { res, session } = operator.readSession(ctx, adminToken, sessionId, stage(ctx, 'vp_session'));
         assertStatus(res, 200, 'session result');
         check(session, {
             'session result: status completed': (sv) => sv?.status === 'completed',
@@ -247,14 +204,14 @@ export async function presentCredential(
     const response = await buildAuthorizationResponse(requestObject, credential, holder);
     // On a rejection, take the reason from the operator's view of the session.
     submitAuthorizationResponse(ctx, requestObject, response, () =>
-        sessionFailure(ctx, adminToken, offer.session),
+        sessionFailure(ctx, adminToken, offer.sessionId),
     );
 
     if (envBool('CHECK_SESSION_RESULT', false)) {
-        checkSessionResult(ctx, adminToken, offer.session);
+        checkSessionResult(ctx, adminToken, offer.sessionId);
     }
 
-    return { sessionId: offer.session };
+    return { sessionId: offer.sessionId };
 }
 
 // ---------------------------------------------------------------------------

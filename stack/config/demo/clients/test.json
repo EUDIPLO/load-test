@@ -1,0 +1,17 @@
+{
+  "$schema": "https://eudiplo.dev/schemas/v4/ClientConfigFile.schema.json",
+  "metadata": {
+    "generation": 1
+  },
+  "spec": {
+    "clientId": "test-client",
+    "secret": "test-client-secret",
+    "description": "Operator client of the load test suite",
+    "roles": [
+      "issuance:offer",
+      "presentation:request",
+      "credentials:status",
+      "sessions:read"
+    ]
+  }
+}

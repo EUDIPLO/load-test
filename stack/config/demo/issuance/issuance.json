@@ -1,0 +1,23 @@
+{
+  "$schema": "https://eudiplo.dev/schemas/v8/IssuanceConfigFile.schema.json",
+  "metadata": {
+    "generation": 1
+  },
+  "spec": {
+    "authorizationServers": [
+      {
+        "id": "issuer-built-in",
+        "type": "built-in",
+        "label": "default built-in AS"
+      }
+    ],
+    "batchSize": 10,
+    "dPopRequired": false,
+    "display": [
+      {
+        "locale": "en-US",
+        "name": "EUDIPLO load test"
+      }
+    ]
+  }
+}

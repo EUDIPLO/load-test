@@ -1,27 +1,14 @@
 {
     "compilerOptions": {
         "target": "ES2022",
-        "lib": [
-            "ES2022",
-            "DOM"
-        ],
+        "lib": ["ES2022", "DOM"],
         "module": "ES2022",
         "moduleResolution": "bundler",
+        "allowImportingTsExtensions": true,
         "strict": false,
         "noEmit": true,
-        "types": [
-            "k6"
-        ],
-        "typeRoots": [
-            "../../node_modules/.pnpm/@types+k6@2.0.0/node_modules/@types",
-            "../../node_modules/@types"
-        ]
+        "skipLibCheck": true,
+        "types": ["k6"]
     },
-    "include": [
-        "./**/*.ts"
-    ],
-    "exclude": [
-        "node_modules",
-        "results"
-    ]
+    "include": ["k6.config.ts", "lib/**/*.ts", "scenarios/**/*.ts"]
 }

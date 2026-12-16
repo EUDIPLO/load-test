@@ -20,7 +20,8 @@
 import { check } from 'k6';
 import { Counter } from 'k6/metrics';
 import { multiScenarioOptions } from '../k6.config.ts';
-import { adminToken, envNumber, pickRandom } from '../lib/helpers.ts';
+import { envNumber, pickRandom } from '../lib/helpers.ts';
+import { operatorToken } from '../lib/operator.ts';
 import { requestToken } from '../lib/flows/auth.ts';
 import { flowContext, type WalletSetupData } from '../lib/flows/context.ts';
 import { issueCredential, revokeCredential } from '../lib/flows/issuance.ts';
@@ -98,7 +99,7 @@ export async function setup(): Promise<WalletSetupData> {
 }
 
 export async function issuance(data: WalletSetupData): Promise<void> {
-    const token = adminToken(ctx.baseUrl, ctx.clientId, ctx.clientSecret, data.adminToken);
+    const token = operatorToken(ctx, data.adminToken);
     const issued = await issueCredential(ctx, token, data.holder);
     issuanceSuccess.add(1);
     if (REVOKE_RATIO > 0 && Math.random() < REVOKE_RATIO) {
@@ -107,7 +108,7 @@ export async function issuance(data: WalletSetupData): Promise<void> {
 }
 
 export async function presentation(data: WalletSetupData): Promise<void> {
-    const token = adminToken(ctx.baseUrl, ctx.clientId, ctx.clientSecret, data.adminToken);
+    const token = operatorToken(ctx, data.adminToken);
     await presentCredential(ctx, token, pickRandom(data.credentials), data.holder);
     presentationSuccess.add(1);
 }

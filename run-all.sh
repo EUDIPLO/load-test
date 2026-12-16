@@ -20,26 +20,32 @@
 #   TENANT_ID           Issuer / verifier tenant  (default: demo)
 #   CLIENT_ID           OAuth2 client ID          (default: test-client)
 #   CLIENT_SECRET       OAuth2 client secret      (default: test-client-secret)
-#   START_STACK         Auto-start compose stack  (default: true)
-#   COMPOSE_PROFILE     Compose profile to start   (default: standard)
-#   K6_ENV_FILE         Compose env file path      (default:
-#                         deployment/docker-compose/k6.env, which imports the
-#                         demo tenant; relative paths are resolved against the
-#                         current directory)
+#   START_STACK         Start the local stack (stack/docker-compose.yml) when
+#                         no backend answers at HEALTH_URL (default: true)
+#   STOP_STACK          Remove the local stack and its data after the run
+#                         (default: false)
+#   EUDIPLO_IMAGE       Backend image of the local stack
+#                         (default: ghcr.io/eudiplo/eudiplo:latest)
+#   EUDIPLO_CONFIG_DIR  Folder with the tenant folders the local stack imports
+#                         (default: stack/config, the tenant `demo`)
+#   EUDIPLO_ENV_FILE    Environment file of the backend in the local stack
+#                         (default: stack/stack.env). Relative paths of both
+#                         are resolved against the current directory.
 #   K6_PROFILE          Load profile              (default: smoke)
 #                         once | smoke | load | stress | spike
 #   PROMETHEUS_RW_URL   If set, metrics are pushed to this Prometheus remote-
 #                         write endpoint in addition to stdout.
 #                         Example: http://localhost:9090/api/v1/write
 #   SUMMARY_DIR         Directory for summaries and logs
-#                         (default: scripts/load-test/results)
+#                         (default: results, next to this script)
 #   CLEAN_RESULTS       Delete SUMMARY_DIR before running (default: true)
 #   PAUSE_BETWEEN       Seconds to pause between scenarios (default: 5)
 #   LOADTEST_LIMITS     Apply compose.limits.yml (CPU/memory limits) when
 #                         starting the stack (default: true)
 #   RESOURCE_STATS      Sample `docker stats`, capture the backend log and
-#                         count its errors during each scenario (default: true when the target
-#                         is the repository's compose stack, started by the
+#                         count its errors during each scenario, and write
+#                         the stack's log to compose.log (default: true when
+#                         the target is the local stack, started by the
 #                         runner or already running)
 #   BASELINE_TOLERANCE  Allowed p95 increase over baseline.json (default: 0.2)
 #   BASELINE_MIN_MS     Ignore p95 increases of at most this many ms (default: 5)
@@ -47,7 +53,7 @@
 #
 # Scenario variables (THINK_TIME_MIN/MAX, REVOKE_RATIO, CREDENTIAL_POOL_SIZE,
 # SEED_SESSIONS, MIXED_*_RATE, ...) are read by k6 from the environment; see
-# the scenario files and apps/docs/docs/operate/load-testing.md.
+# the scenario files and README.md.
 #
 # Examples:
 #   # Smoke test all scenarios
@@ -78,8 +84,7 @@ set -euo pipefail
 # ---------------------------------------------------------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCENARIOS_DIR="${SCRIPT_DIR}/scenarios"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
-COMPOSE_DIR="${REPO_ROOT}/deployment/docker-compose"
+STACK_DIR="${SCRIPT_DIR}/stack"
 
 # ---------------------------------------------------------------------------
 # Defaults
@@ -91,21 +96,26 @@ TENANT_ID="${TENANT_ID:-demo}"
 CLIENT_ID="${CLIENT_ID:-test-client}"
 CLIENT_SECRET="${CLIENT_SECRET:-test-client-secret}"
 START_STACK="${START_STACK:-true}"
-COMPOSE_PROFILE="${COMPOSE_PROFILE:-standard}"
-K6_ENV_FILE="${K6_ENV_FILE:-${COMPOSE_DIR}/k6.env}"
+STOP_STACK="${STOP_STACK:-false}"
+EUDIPLO_ENV_FILE="${EUDIPLO_ENV_FILE:-${STACK_DIR}/stack.env}"
+EUDIPLO_CONFIG_DIR="${EUDIPLO_CONFIG_DIR:-${STACK_DIR}/config}"
 K6_PROFILE="${K6_PROFILE:-smoke}"
 SUMMARY_DIR="${SUMMARY_DIR:-${SCRIPT_DIR}/results}"
 CLEAN_RESULTS="${CLEAN_RESULTS:-true}"
 PAUSE_BETWEEN="${PAUSE_BETWEEN:-5}"
 LOADTEST_LIMITS="${LOADTEST_LIMITS:-true}"
 RESOURCE_STATS="${RESOURCE_STATS:-}"
-LIMITS_FILE="${SCRIPT_DIR}/compose.limits.yml"
+LIMITS_FILE="${STACK_DIR}/compose.limits.yml"
 
-# The stack is started from COMPOSE_DIR, so resolve a relative env file against
-# the caller's directory first.
-if [[ "${K6_ENV_FILE}" != /* ]]; then
-    K6_ENV_FILE="${PWD}/${K6_ENV_FILE}"
+# Compose resolves relative paths against the compose file, so resolve the
+# caller's paths against the caller's directory first.
+if [[ "${EUDIPLO_ENV_FILE}" != /* ]]; then
+    EUDIPLO_ENV_FILE="${PWD}/${EUDIPLO_ENV_FILE}"
 fi
+if [[ "${EUDIPLO_CONFIG_DIR}" != /* ]]; then
+    EUDIPLO_CONFIG_DIR="${PWD}/${EUDIPLO_CONFIG_DIR}"
+fi
+export EUDIPLO_ENV_FILE EUDIPLO_CONFIG_DIR
 
 ALL_SCENARIOS=(api-auth pre-auth-issuance oid4vp-presentation status-list mixed)
 
@@ -146,7 +156,7 @@ fi
 HEALTH_URL="${HEALTH_URL:-${BASE_URL}/health}"
 
 if [[ "${EXTERNAL_TARGET}" == "true" && "${BASE_URL}" == "http://localhost:3000" ]]; then
-    echo "ERROR: --external requires an explicit BASE_URL for the self-hosted deployment." >&2
+    echo "ERROR: --external requires an explicit BASE_URL for the deployment." >&2
     exit 1
 fi
 
@@ -245,8 +255,12 @@ start_stack_if_requested() {
         return 1
     fi
 
-    if [[ ! -f "${K6_ENV_FILE}" ]]; then
-        echo "ERROR: K6 env file not found: ${K6_ENV_FILE}" >&2
+    if [[ ! -f "${EUDIPLO_ENV_FILE}" ]]; then
+        echo "ERROR: EUDIPLO_ENV_FILE not found: ${EUDIPLO_ENV_FILE}" >&2
+        return 1
+    fi
+    if [[ ! -d "${EUDIPLO_CONFIG_DIR}" ]]; then
+        echo "ERROR: EUDIPLO_CONFIG_DIR is not a folder: ${EUDIPLO_CONFIG_DIR}" >&2
         return 1
     fi
 
@@ -257,31 +271,35 @@ start_stack_if_requested() {
         return 0
     fi
 
-    echo "Starting compose stack (${COMPOSE_PROFILE}) using ${K6_ENV_FILE}"
+    echo "Starting the local stack with ${EUDIPLO_IMAGE:-ghcr.io/eudiplo/eudiplo:latest}"
+    echo "  tenants: ${EUDIPLO_CONFIG_DIR}"
+    echo "  env    : ${EUDIPLO_ENV_FILE}"
     if [[ "${LOADTEST_LIMITS}" == "true" ]]; then
         echo "Applying resource limits from ${LIMITS_FILE}"
     fi
-    (
-        cd "${COMPOSE_DIR}"
-        docker compose "${COMPOSE_ARGS[@]}" up -d
-    )
+    docker compose "${COMPOSE_ARGS[@]}" up -d
+    STACK_STARTED=true
 
-    wait_for_backend
+    if ! wait_for_backend; then
+        docker compose "${COMPOSE_ARGS[@]}" logs --no-color --tail 50 eudiplo >&2 || true
+        return 1
+    fi
 }
 
 # ---------------------------------------------------------------------------
-# Compose arguments: the repository stack, plus resource limits so that
-# results are comparable between runs (see compose.limits.yml).
+# Compose arguments: the local stack, plus resource limits so that results
+# are comparable between runs (see stack/compose.limits.yml).
 # ---------------------------------------------------------------------------
-COMPOSE_ARGS=(--env-file "${K6_ENV_FILE}" --profile "${COMPOSE_PROFILE}" -f "${COMPOSE_DIR}/docker-compose.yml")
+STACK_STARTED=false
+COMPOSE_ARGS=(-p eudiplo-load-test -f "${STACK_DIR}/docker-compose.yml")
 if [[ "${LOADTEST_LIMITS}" == "true" ]]; then
     COMPOSE_ARGS+=(-f "${LIMITS_FILE}")
 fi
 
-# Whether a reused, already healthy stack is the repository's compose stack.
+# Whether a reused, already healthy backend is the local stack.
 compose_stack_running() {
     command -v docker &>/dev/null || return 1
-    (cd "${COMPOSE_DIR}" && docker compose "${COMPOSE_ARGS[@]}" ps -q eudiplo 2>/dev/null) | grep -q .
+    docker compose "${COMPOSE_ARGS[@]}" ps -q eudiplo 2>/dev/null | grep -q .
 }
 
 # ---------------------------------------------------------------------------
@@ -296,7 +314,7 @@ start_resource_stats() {
     (
         while true; do
             docker stats --no-stream --format '{{json .}}' \
-                $(cd "${COMPOSE_DIR}" && docker compose "${COMPOSE_ARGS[@]}" ps -q 2>/dev/null) \
+                $(docker compose "${COMPOSE_ARGS[@]}" ps -q 2>/dev/null) \
                 >> "${out}" 2>/dev/null || true
             sleep 5
         done
@@ -331,13 +349,12 @@ annotate_failure() {
         "${scenario}" "${K6_PROFILE}" "${summary_file}" "${log_file}" "${backend_log}" || true
 }
 
-# Count backend ERROR/WARN log lines since a timestamp (pino-pretty output).
 # Write the backend's log lines since a timestamp, without colour codes, to
 # a file (for the error counts and the failure annotation).
 capture_backend_log() {
     local since="$1" backend_log_file="$2"
     [[ "${RESOURCE_STATS}" == "true" ]] || return 0
-    (cd "${COMPOSE_DIR}" && docker compose "${COMPOSE_ARGS[@]}" logs --no-color --since "${since}" eudiplo 2>/dev/null) \
+    docker compose "${COMPOSE_ARGS[@]}" logs --no-color --since "${since}" eudiplo 2>/dev/null \
         | sed -E 's/\x1b\[[0-9;]*m//g' > "${backend_log_file}" || true
 }
 
@@ -349,6 +366,20 @@ backend_log_counts() {
     command -v node &>/dev/null || return 0
     node "${SCRIPT_DIR}/lib/failure-annotation.mjs" --count-backend "${backend_log_file}" || true
 }
+
+# After the run: keep the whole log of the local stack with the results, and
+# remove the stack when asked to.
+finish_stack() {
+    stop_resource_stats
+    if [[ "${RESOURCE_STATS}" == "true" && -d "${SUMMARY_DIR}" ]]; then
+        docker compose "${COMPOSE_ARGS[@]}" logs --no-color > "${SUMMARY_DIR}/compose.log" 2>&1 || true
+    fi
+    if [[ "${STOP_STACK}" == "true" && "${STACK_STARTED}" == "true" ]]; then
+        echo "Removing the local stack."
+        docker compose "${COMPOSE_ARGS[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true
+    fi
+}
+trap finish_stack EXIT
 
 start_stack_if_requested
 ensure_backend_reachable_when_not_starting_stack
@@ -470,8 +501,6 @@ run_scenario() {
         return 1
     fi
 }
-
-trap stop_resource_stats EXIT
 
 for scenario in "${RUN_SCENARIOS[@]}"; do
     if ! run_scenario "${scenario}"; then

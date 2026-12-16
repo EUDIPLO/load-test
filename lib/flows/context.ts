@@ -4,17 +4,9 @@
  */
 
 import { thinkTimeRange } from '../../k6.config.ts';
-import type { AccessToken } from '../helpers.ts';
+import type { AccessToken, OperatorTarget } from '../operator.ts';
 
-export interface FlowContext {
-    baseUrl: string;
-    tenantId: string;
-    clientId: string;
-    clientSecret: string;
-    /** Credential configuration offered by the issuance flow. */
-    credentialConfigId: string;
-    /** Presentation configuration used by the presentation flow. */
-    requestId: string;
+export interface FlowContext extends OperatorTarget {
     /** Simulated user pauses between operator and wallet steps. */
     think: { min: number; max: number };
     /**

@@ -4,7 +4,7 @@
  * flow presents.
  */
 
-import { requestAdminToken } from '../helpers.ts';
+import { requestOperatorToken } from '../operator.ts';
 import { exportKeyPair, generateKeyPair } from '../crypto.ts';
 import { type FlowContext, type HolderKeys, type WalletSetupData } from './context.ts';
 import { issueCredential } from './issuance.ts';
@@ -20,12 +20,7 @@ export async function setupWallet(
     credentialCount: number,
 ): Promise<WalletSetupData> {
     const setupCtx: FlowContext = { ...ctx, inSetup: true };
-    const adminToken = requestAdminToken(
-        ctx.baseUrl,
-        ctx.clientId,
-        ctx.clientSecret,
-        { stage: 'setup' },
-    );
+    const adminToken = requestOperatorToken(ctx, { stage: 'setup' });
 
     const external = externalCredential();
     if (external) {

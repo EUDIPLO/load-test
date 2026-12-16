@@ -1,47 +1,35 @@
 /**
  * OID4VCI pre-authorized_code issuance flow, wallet side.
  *
- *   1. Operator creates a credential offer        (POST /api/issuer/offer)
- *   2. Wallet resolves the offer URI              → pre-authorized_code
- *   3. Wallet exchanges the code for a token      (POST /issuers/:tenant/authorize/token)
- *   4. Wallet fetches a c_nonce                   (POST /issuers/:tenant/vci/nonce)
+ *   1. Operator creates a credential offer        (operator.ts)
+ *   2. Wallet resolves the offer URI              → pre-authorized_code, issuer
+ *      and, once per VU, the issuer's metadata    → endpoints
+ *   3. Wallet exchanges the code for a token      (POST token_endpoint)
+ *   4. Wallet fetches a c_nonce                   (POST nonce_endpoint)
  *   5. Wallet signs a key-binding proof JWT and requests the credential
- *                                                 (POST /issuers/:tenant/vci/credential)
- *   6. Optionally the operator revokes the credential (POST /api/session/revoke),
- *      which rewrites and re-signs the status list.
+ *                                                 (POST credential_endpoint)
+ *   6. Optionally the operator revokes the credential (operator.ts), which
+ *      rewrites and re-signs the status list.
  */
 
 import http from 'k6/http';
 import { check, fail, group } from 'k6';
 import {
     assertStatus,
-    authParams,
     extractPreAuthCode,
     formEncode,
     resolveCredentialOffer,
     thinkTime,
 } from '../helpers.ts';
 import { holderPrivateKey, signProofJwt } from '../crypto.ts';
+import { createIssuanceOffer, type OperatorOffer, revokeSession } from '../operator.ts';
 import { type FlowContext, type HolderKeys, stage } from './context.ts';
+import { type IssuerEndpoints, issuerEndpoints, PRE_AUTHORIZED_GRANT } from './issuer-metadata.ts';
 
 export interface IssuedCredential {
     sessionId: string;
     /** The SD-JWT VC including its disclosures (`<jwt>~<d1>~...~`). */
     credential: string;
-}
-
-interface OfferResponse {
-    uri: string;
-    session: string;
-}
-
-/** Request body of the operator's credential offer. */
-export function issuanceOfferBody(ctx: FlowContext): Record<string, unknown> {
-    return {
-        response_type: 'uri',
-        credentialConfigurationIds: [ctx.credentialConfigId],
-        flow: 'pre_authorized_code',
-    };
 }
 
 /**
@@ -54,21 +42,10 @@ export async function issueCredential(
     adminToken: string,
     holder: HolderKeys,
 ): Promise<IssuedCredential> {
-    const issuerBase = `${ctx.baseUrl}/issuers/${ctx.tenantId}`;
-
     // Step 1: operator creates the offer
-    let offer!: OfferResponse;
+    let offer!: OperatorOffer;
     group('create_offer', () => {
-        const res = http.post(
-            `${ctx.baseUrl}/api/issuer/offer`,
-            JSON.stringify(issuanceOfferBody(ctx)),
-            authParams(adminToken, stage(ctx, 'offer')),
-        );
-        assertStatus(res, 201, 'create offer');
-        offer = res.json() as OfferResponse;
-        check(offer, {
-            'create offer: session present': (o) => typeof o.session === 'string' && o.session.length > 0,
-        });
+        offer = createIssuanceOffer(ctx, adminToken, stage(ctx, 'offer'));
     });
 
     // The user scans the QR code / opens the link.
@@ -78,13 +55,13 @@ export async function issueCredential(
 
     // Step 2: wallet resolves the offer
     let preAuthCode!: string;
-    // The proof's `aud` is the Credential Issuer Identifier from the offer,
-    // which is derived from PUBLIC_URL and need not equal BASE_URL.
-    let credentialIssuer = issuerBase;
+    // The endpoints, and the `aud` of the proof, come from the Credential
+    // Issuer Identifier in the offer; nothing is built from BASE_URL.
+    let issuer!: IssuerEndpoints;
     group('resolve_offer', () => {
         const resolved = resolveCredentialOffer(offer.uri, stage(ctx, 'resolve_offer'));
         preAuthCode = extractPreAuthCode(resolved);
-        credentialIssuer = resolved.credential_issuer ?? issuerBase;
+        issuer = issuerEndpoints(ctx, resolved);
     });
 
     // Step 3: token exchange
@@ -97,9 +74,9 @@ export async function issueCredential(
     };
     group('token_exchange', () => {
         const res = http.post(
-            `${issuerBase}/authorize/token`,
+            issuer.tokenEndpoint,
             formEncode({
-                grant_type: 'urn:ietf:params:oauth:grant-type:pre-authorized_code',
+                grant_type: PRE_AUTHORIZED_GRANT,
                 'pre-authorized_code': preAuthCode,
             }),
             {
@@ -127,7 +104,7 @@ export async function issueCredential(
     // Step 4: c_nonce
     let cNonce!: string;
     group('nonce', () => {
-        const res = http.post(`${issuerBase}/vci/nonce`, null, {
+        const res = http.post(issuer.nonceEndpoint, null, {
             headers: { 'Content-Type': 'application/json' },
             tags: stage(ctx, 'nonce'),
         });
@@ -141,12 +118,12 @@ export async function issueCredential(
     // Step 5: proof + credential request. k6 group callbacks are synchronous,
     // so the WebCrypto work happens before entering the group.
     const holderKey = await holderPrivateKey(holder.privateJwk);
-    const proofJwt = await signProofJwt(holderKey, holder.publicJwk, cNonce, credentialIssuer);
+    const proofJwt = await signProofJwt(holderKey, holder.publicJwk, cNonce, issuer.credentialIssuer);
 
     let credential!: string;
     group('credential', () => {
         const res = http.post(
-            `${issuerBase}/vci/credential`,
+            issuer.credentialEndpoint,
             JSON.stringify({
                 ...credentialSelector,
                 proofs: { jwt: [proofJwt] },
@@ -174,7 +151,7 @@ export async function issueCredential(
         }
     });
 
-    return { sessionId: offer.session, credential };
+    return { sessionId: offer.sessionId, credential };
 }
 
 /**
@@ -183,11 +160,6 @@ export async function issueCredential(
  */
 export function revokeCredential(ctx: FlowContext, adminToken: string, sessionId: string): void {
     group('revoke', () => {
-        const res = http.post(
-            `${ctx.baseUrl}/api/session/revoke`,
-            JSON.stringify({ sessionId, status: 1 }),
-            authParams(adminToken, stage(ctx, 'revoke')),
-        );
-        assertStatus(res, 204, 'revoke');
+        revokeSession(ctx, adminToken, sessionId, stage(ctx, 'revoke'));
     });
 }

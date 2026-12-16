@@ -33,7 +33,8 @@
 
 import { Counter, Trend } from 'k6/metrics';
 import { scenarioOptions } from '../k6.config.ts';
-import { adminToken, envNumber, pickRandom } from '../lib/helpers.ts';
+import { envNumber, pickRandom } from '../lib/helpers.ts';
+import { operatorToken } from '../lib/operator.ts';
 import { flowContext, type WalletSetupData } from '../lib/flows/context.ts';
 import { presentCredential } from '../lib/flows/presentation.ts';
 import { seedSessions } from '../lib/flows/seed.ts';
@@ -67,7 +68,7 @@ export async function setup(): Promise<WalletSetupData> {
 }
 
 export default async function (data: WalletSetupData): Promise<void> {
-    const token = adminToken(ctx.baseUrl, ctx.clientId, ctx.clientSecret, data.adminToken);
+    const token = operatorToken(ctx, data.adminToken);
     const start = Date.now();
 
     await presentCredential(ctx, token, pickRandom(data.credentials), data.holder);

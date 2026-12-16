@@ -1,0 +1,10 @@
+{
+  "$schema": "https://eudiplo.dev/schemas/v6/TenantConfigFile.schema.json",
+  "metadata": {
+    "generation": 1
+  },
+  "spec": {
+    "name": "Load test tenant",
+    "description": "Tenant of the EUDIPLO load test suite. Its keys are public: never import it into a deployment that issues real credentials."
+  }
+}

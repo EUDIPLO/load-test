@@ -1,0 +1,23 @@
+{
+  "$schema": "https://eudiplo.dev/schemas/v5/KeyChainConfigFile.schema.json",
+  "metadata": {
+    "generation": 1
+  },
+  "spec": {
+    "id": "2f71c235-87e2-43c9-b572-739a3164ce95",
+    "description": "Access Certificate",
+    "usageType": "access",
+    "keySource": {
+      "type": "private-jwk",
+      "jwk": {
+        "kty": "EC",
+        "x": "XhUejp-xQ_Dk0dRpg8PBFr0viFpdI_nmErMWjzOnOEg",
+        "y": "TfvSjR63Ohj8HpiBkVm0FaieKmahFNJC4IfXZtL14PQ",
+        "crv": "P-256",
+        "d": "878XDi2iZi860bluRn4j1Ib3zlzYIaUN2q1qklhmA90",
+        "kid": "2f71c235-87e2-43c9-b572-739a3164ce95-active"
+      }
+    },
+    "kmsProvider": "db"
+  }
+}

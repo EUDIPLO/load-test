@@ -1,10 +1,12 @@
 /**
- * Shared HTTP helper utilities for EUDIPLO k6 load tests.
+ * Shared helpers of the wallet flows: offer parsing, assertions, think time
+ * and environment variables. Nothing in here calls the operator API (see
+ * operator.ts).
  */
 
 import http from 'k6/http';
 import { check, fail, sleep } from 'k6';
-import type { Params, RefinedResponse, ResponseType } from 'k6/http';
+import type { RefinedResponse, ResponseType } from 'k6/http';
 
 /** Credential offer shape returned by the resolve step. */
 export interface CredentialOffer {
@@ -13,78 +15,9 @@ export interface CredentialOffer {
     grants?: {
         'urn:ietf:params:oauth:grant-type:pre-authorized_code'?: {
             'pre-authorized_code'?: string;
+            authorization_server?: string;
         };
     };
-}
-
-/** An OAuth2 access token with its absolute expiry. */
-export interface AccessToken {
-    token: string;
-    /** Epoch milliseconds. */
-    expiresAt: number;
-}
-
-/** JSON body of the OAuth2 client credentials token request. */
-export function clientCredentialsBody(clientId: string, clientSecret: string): string {
-    return JSON.stringify({
-        grant_type: 'client_credentials',
-        client_id: clientId,
-        client_secret: clientSecret,
-    });
-}
-
-/**
- * Obtain an OAuth2 Bearer token using the client credentials flow.
- */
-export function requestAdminToken(
-    baseUrl: string,
-    clientId: string,
-    clientSecret: string,
-    tags: Record<string, string> = { stage: 'token' },
-): AccessToken {
-    const res = http.post(
-        `${baseUrl}/api/oauth2/token`,
-        clientCredentialsBody(clientId, clientSecret),
-        { headers: { 'Content-Type': 'application/json' }, tags },
-    );
-
-    const ok = check(res, { 'admin token: status 201': (r) => r.status === 201 });
-    if (!ok) {
-        fail(`Failed to obtain admin token: ${res.status} ${res.body}`);
-    }
-
-    const expiresIn = Number(res.json('expires_in') ?? 300);
-    return {
-        token: res.json('access_token') as string,
-        expiresAt: Date.now() + expiresIn * 1000,
-    };
-}
-
-/**
- * Per-VU token cache. The operator token is obtained once in `setup()` and
- * handed to every VU; a VU refreshes it only when it is about to expire.
- * Fetching a token on every iteration would make the client-credentials
- * endpoint (secret verification is deliberately slow) the bottleneck of
- * flows that are supposed to measure issuance or presentation.
- */
-let cachedToken: AccessToken | undefined;
-
-export function adminToken(
-    baseUrl: string,
-    clientId: string,
-    clientSecret: string,
-    initial?: AccessToken,
-): string {
-    if (!cachedToken && initial) {
-        cachedToken = initial;
-    }
-    const refreshBefore = 60_000;
-    if (!cachedToken || Date.now() > cachedToken.expiresAt - refreshBefore) {
-        cachedToken = requestAdminToken(baseUrl, clientId, clientSecret, {
-            stage: 'token_refresh',
-        });
-    }
-    return cachedToken.token;
 }
 
 /**
@@ -179,19 +112,6 @@ export function assertStatus(
     if (!ok) {
         fail(`${label}: unexpected status ${res.status}${detail ? detail() : ''}. Body: ${res.body}`);
     }
-}
-
-/**
- * Build the set of standard request params for the EUDIPLO backend.
- */
-export function authParams(token: string, tags?: Record<string, string>): Params {
-    return {
-        headers: {
-            Authorization: `Bearer ${token}`,
-            'Content-Type': 'application/json',
-        },
-        tags,
-    };
 }
 
 /**

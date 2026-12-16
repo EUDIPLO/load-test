@@ -1,13 +1,14 @@
 /**
  * Token Status List read path, relying-party side.
  *
- *   1. Discover the tenant's status lists   (GET /issuers/:tenant/status-management/status-list-aggregation)
+ *   1. Discover the tenant's status lists   (GET the aggregation URL, see operator.ts)
  *   2. Download each list JWT               (GET <status list uri>)
  */
 
 import http from 'k6/http';
 import { check, fail, group } from 'k6';
 import { assertStatus, envNumber } from '../helpers.ts';
+import { statusListAggregationUrl } from '../operator.ts';
 import { type FlowContext, stage } from './context.ts';
 
 /** URIs of the tenant's status lists, at most `MAX_LISTS` (default 5). */
@@ -16,10 +17,10 @@ export function fetchStatusListUris(ctx: FlowContext): string[] {
     let uris: string[] = [];
 
     group('status_list_aggregation', () => {
-        const res = http.get(
-            `${ctx.baseUrl}/issuers/${ctx.tenantId}/status-management/status-list-aggregation`,
-            { headers: { Accept: 'application/json' }, tags: stage(ctx, 'aggregation') },
-        );
+        const res = http.get(statusListAggregationUrl(ctx), {
+            headers: { Accept: 'application/json' },
+            tags: stage(ctx, 'aggregation'),
+        });
         assertStatus(res, 200, 'status list aggregation');
 
         // StatusListAggregationDto: { status_lists: string[] }. Anything else

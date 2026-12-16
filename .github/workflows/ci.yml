@@ -1,0 +1,108 @@
+name: CI
+
+# Unit tests of the suite, then one pass of every scenario (--once) against
+# published EUDIPLO backend images: the oldest supported release and the
+# latest one. The weekly run catches a new backend release that breaks the
+# suite. The suite image is built and run against the same stack.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 3 * * 2'
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Backend image to test instead of the default two
+        required: false
+        type: string
+        default: ''
+      profile:
+        description: Load profile
+        required: false
+        type: choice
+        options: [once, smoke, load, stress, spike]
+        default: once
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+      - run: npm test
+
+  run:
+    name: ${{ inputs.profile || 'once' }} against ${{ matrix.image }}
+    needs: unit
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        # The first entry is the minimum supported backend (see README).
+        image: ${{ inputs.image && fromJSON(format('["{0}"]', inputs.image)) || fromJSON('["ghcr.io/eudiplo/eudiplo:11.0.0", "ghcr.io/eudiplo/eudiplo:latest"]') }}
+    env:
+      EUDIPLO_IMAGE: ${{ matrix.image }}
+      K6_PROFILE: ${{ inputs.profile || 'once' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Install k6
+        run: |
+          curl -fsSL https://dl.k6.io/key.gpg | sudo gpg --dearmor -o /usr/share/keyrings/k6-archive-keyring.gpg
+          echo "deb [signed-by=/usr/share/keyrings/k6-archive-keyring.gpg] https://dl.k6.io/deb stable main" \
+            | sudo tee /etc/apt/sources.list.d/k6.list
+          sudo apt-get update
+          sudo apt-get install -y k6
+
+      - name: Run the suite against the local stack
+        run: ./run-all.sh
+
+      # The image has no Docker: it runs --external against the stack the
+      # step above left running. 127.0.0.1 because --external refuses the
+      # default BASE_URL.
+      - name: Build the suite image
+        run: docker build --tag load-test:ci .
+
+      - name: Run the suite image against the same stack
+        run: |
+          mkdir -p results-image && chmod 777 results-image
+          docker run --rm --network host \
+            -e BASE_URL=http://127.0.0.1:3000 \
+            -v "$PWD/results-image:/results" \
+            load-test:ci --once
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: results-${{ strategy.job-index }}-${{ github.run_id }}
+          path: |
+            results/
+            results-image/
+          retention-days: 14
+
+      - name: Remove the stack
+        if: always()
+        run: docker compose -p eudiplo-load-test -f stack/docker-compose.yml down --volumes --remove-orphans
