@@ -105,15 +105,17 @@ docker run --rm \
 
 The arguments after the image name are those of `run-all.sh`. The container
 runs as user 1000 and writes the reports to `/results`; the mounted folder must
-be writable for that user.
+exist and be writable for that user (`mkdir -p results && chmod 777 results`
+when your own user is not 1000), or Docker creates it for root.
 
 Use a dedicated test environment: the issuance and presentation scenarios
 create persistent sessions and revoke credentials, and the `load`, `stress` and
 `spike` profiles generate substantial traffic. Give the client only the roles
 the suite needs: `issuance:offer` and `presentation:request` for the flows,
-`credentials:status` for revocations (or set `REVOKE_RATIO=0`), and
-`sessions:read` for `CHECK_SESSION_RESULT` and for the verifier's reason in the
-report when a presentation is rejected. The presentation scenario issues its
+and `credentials:status` for revocations (or set `REVOKE_RATIO=0`). With
+`presentation:request` the client may also read its presentation sessions,
+which `CHECK_SESSION_RESULT` and the verifier's reason in the report of a
+rejected presentation use. The presentation scenario issues its
 test credentials in setup, so the tenant needs an issuance configuration whose
 credentials the presentation configuration accepts; [`stack/config`](stack/config)
 is a tenant that works.
@@ -254,7 +256,8 @@ and profile in the file name:
 
 Once per run, except with `once`, the runner also writes `…-baseline.md` with
 the baseline comparison, and with `RESOURCE_STATS` the whole log of the stack
-as `compose.log`.
+as `compose.log`. The runner also writes `compose.log` when the stack it started
+does not become healthy.
 
 When the target is the local stack, whether the runner started it or found it
 running, the runner samples `docker stats` during each scenario. The Markdown
@@ -287,7 +290,9 @@ same environment.
 
 To see the backend side of a run, start EUDIPLO's
 [monitoring stack](https://docs.eudiplo.dev/operate/monitoring) and set
-`PROMETHEUS_RW_URL=http://localhost:9090/api/v1/write`.
+`PROMETHEUS_RW_URL=http://localhost:9090/api/v1/write`. In the image, `localhost`
+is the container: on Linux add `--network host` to `docker run`, elsewhere use
+`http://host.docker.internal:9090/api/v1/write`.
 
 ## Use it in a pipeline
 
@@ -338,8 +343,9 @@ table above needs it.
 Commits follow [Conventional Commits](https://www.conventionalcommits.org/)
 and are signed off (`git commit -s`), as in
 [EUDIPLO](https://github.com/EUDIPLO/eudiplo/blob/main/CONTRIBUTING.MD). A tag
-`v<major>.<minor>.<patch>` publishes the image `ghcr.io/eudiplo/load-test` with
-that version; `edge` follows `main`.
+`v<major>.<minor>.<patch>` publishes the image `ghcr.io/eudiplo/load-test` as
+`<major>.<minor>.<patch>`, `<major>.<minor>`, `<major>` and `latest`; `edge`
+follows `main`.
 
 ## License
 

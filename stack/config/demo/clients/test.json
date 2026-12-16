@@ -10,8 +10,7 @@
     "roles": [
       "issuance:offer",
       "presentation:request",
-      "credentials:status",
-      "sessions:read"
+      "credentials:status"
     ]
   }
 }

@@ -371,7 +371,9 @@ backend_log_counts() {
 # remove the stack when asked to.
 finish_stack() {
     stop_resource_stats
-    if [[ "${RESOURCE_STATS}" == "true" && -d "${SUMMARY_DIR}" ]]; then
+    # Also when the stack did not come up: that is when its log is needed.
+    if [[ "${RESOURCE_STATS}" == "true" || "${STACK_STARTED}" == "true" ]]; then
+        mkdir -p "${SUMMARY_DIR}"
         docker compose "${COMPOSE_ARGS[@]}" logs --no-color > "${SUMMARY_DIR}/compose.log" 2>&1 || true
     fi
     if [[ "${STOP_STACK}" == "true" && "${STACK_STARTED}" == "true" ]]; then
