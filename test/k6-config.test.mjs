@@ -65,9 +65,10 @@ describe('profileThresholds', () => {
         assert.deepEqual(t.http_req_failed, ['rate<0.1']);
     });
 
-    test('once keeps the thresholds without a dropped-iteration rule', () => {
+    test('once relaxes latency 5x for its single sample, without a dropped-iteration rule', () => {
         const t = profileThresholds('once', scenario);
-        assert.deepEqual(t['http_req_duration{stage:x}'], ['p(95)<100']);
+        assert.deepEqual(t['http_req_duration{stage:x}'], ['p(95)<500']);
+        assert.deepEqual(t.http_req_failed, ['rate<0.01']);
         assert.equal(t.dropped_iterations, undefined);
     });
 });

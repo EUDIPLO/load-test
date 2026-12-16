@@ -24,8 +24,9 @@
  *   stress  ramp to 4× the base rate to find the breaking point
  *   spike   sudden 10× burst to verify recovery
  *
- * The scenario's thresholds apply as written to `once`, `smoke` and `load`.
- * `stress` and `spike` relax the latency thresholds by a factor and accept a
+ * The scenario's thresholds apply as written to `smoke` and `load`. `once`
+ * measures a single, often cold request per stage and allows five times the
+ * latency. `stress` and `spike` relax the latency thresholds by a factor and accept a
  * higher error rate, so a run still reports where the system breaks instead
  * of failing on the first slow percentile.
  */
@@ -109,7 +110,9 @@ function vuBounds(load: ScenarioLoad, peakFactor: number) {
 
 const PROFILES: Record<Profile, ProfileShape> = {
     once: {
-        latencyFactor: 1,
+        // One sample per stage, and often the first request a freshly started
+        // backend serves: the limit only catches a gross regression.
+        latencyFactor: 5,
         maxFailedRate: 0.01,
         enforceNoDroppedIterations: false,
         build: () => ({

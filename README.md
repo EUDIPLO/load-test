@@ -139,7 +139,7 @@ actual workload:
 
 | Profile  | Workload                                                 | Thresholds                                                     |
 | -------- | -------------------------------------------------------- | -------------------------------------------------------------- |
-| `once`   | One iteration with one virtual user                      | As written, at most 1 % failed requests                        |
+| `once`   | One iteration with one virtual user                      | Latency ×5, at most 1 % failed requests                        |
 | `smoke`  | 10 % of the scenario rate for 1 minute                   | As written, at most 1 % failed requests, no dropped iterations |
 | `load`   | Ramp to the scenario rate in 1 minute, hold 5 minutes    | As written, at most 1 % failed requests, no dropped iterations |
 | `stress` | Ramp to 2× and 4× the scenario rate                      | Latency ×3, up to 5 % failed requests                          |
@@ -151,6 +151,10 @@ independent wallets would. When the backend slows down, the load does not back
 off; latency grows and k6 reports `dropped_iterations` once it runs out of
 virtual users. In `smoke` and `load` a dropped iteration fails the run; in
 `stress` and `spike` it marks the point where the deployment saturates.
+
+`once` is a functional check: it measures one request per stage, often the first
+one a freshly started backend serves, so its latency limits only catch a gross
+regression.
 
 Every scenario also requires more than 99 % of its checks to pass.
 
