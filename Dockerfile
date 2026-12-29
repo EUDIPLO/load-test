@@ -7,7 +7,7 @@
 #
 # The image cannot start the local stack; it always runs with --external.
 
-FROM grafana/k6:2.2.0@sha256:9bd01d6941fca969cb61bb57d2da5ee9b385fe2aa8881df3798c196564d6ace6 AS k6
+FROM grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c57a4747e7a276 AS k6
 
 # Node.js is used for the reports: resource table, baseline comparison and
 # failure annotations.
