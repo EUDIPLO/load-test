@@ -289,7 +289,7 @@ Baselines depend on the hardware and the resource limits; compare runs from the
 same environment.
 
 To see the backend side of a run, start EUDIPLO's
-[monitoring stack](https://docs.eudiplo.dev/operate/monitoring) and set
+[monitoring stack](https://docs.eudiplo.com/operate/monitoring) and set
 `PROMETHEUS_RW_URL=http://localhost:9090/api/v1/write`. In the image, `localhost`
 is the container: on Linux add `--network host` to `docker run`, elsewhere use
 `http://host.docker.internal:9090/api/v1/write`.
