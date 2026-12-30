@@ -11,7 +11,7 @@ FROM grafana/k6:2.4.0@sha256:d41bb79cd8de5a7ad619b53570e3712633e8bff0937010a5c6c
 
 # Node.js is used for the reports: resource table, baseline comparison and
 # failure annotations.
-FROM node:26-alpine@sha256:df75aada7d777a1df91caffb68473c444bd6c9704280d878e6d66b4f638a58d3
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
 
 RUN apk add --no-cache bash curl
 
