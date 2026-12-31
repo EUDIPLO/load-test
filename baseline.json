@@ -1,4 +1,48 @@
 {
-  "$comment": "p95 latency in ms per profile, scenario and stage, to be recorded from runs on a GitHub-hosted ubuntu-latest runner with stack/compose.limits.yml. A profile/scenario without an entry is reported as 'no baseline'. Record with: node compare-baseline.mjs --update <summary.json>...",
-  "profiles": {}
+  "$comment": "p95 latency in ms per profile, scenario and stage, to be recorded from runs on a GitHub-hosted ubuntu-latest runner with stack/compose.limits.yml. A profile/scenario without an entry is reported as 'no baseline'. Record with: node compare-baseline.mjs --update <summary.json>... The smoke values come from https://github.com/EUDIPLO/eudiplo/actions/runs/50711792171 (backend commit 365c289dc).",
+  "profiles": {
+    "smoke": {
+      "api-auth": {
+        "p95": {
+          "token": 66.7
+        }
+      },
+      "mixed": {
+        "p95": {
+          "vp_response": 44.5,
+          "vp_offer": 33.9,
+          "token_exchange": 31.8,
+          "status_list": 5.2,
+          "offer": 32.6,
+          "token": 74.5,
+          "aggregation": 7.2,
+          "credential": 62.7,
+          "vp_request_object": 6.1
+        }
+      },
+      "oid4vp-presentation": {
+        "p95": {
+          "vp_request_object": 6.4,
+          "vp_offer": 22.4,
+          "vp_response": 41.8
+        }
+      },
+      "pre-auth-issuance": {
+        "p95": {
+          "nonce": 7.5,
+          "offer": 21.7,
+          "credential": 110.8,
+          "token_exchange": 22,
+          "resolve_offer": 6,
+          "revoke": 26.2
+        }
+      },
+      "status-list": {
+        "p95": {
+          "aggregation": 4.4,
+          "status_list": 3.5
+        }
+      }
+    }
+  }
 }
