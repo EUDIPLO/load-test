@@ -225,7 +225,7 @@ made in setup are not part of the per-stage latencies.
 | `BASELINE_COMPARE`                     | `true`, `false` with `--external`   | Compare the p95 values with the baseline (see [Results](#results))                  |
 | `BASELINE_TOLERANCE`                   | `0.2`                               | Allowed p95 increase over the baseline                                              |
 | `BASELINE_MIN_MS`                      | `5`                                 | Ignore p95 increases of at most this many milliseconds                              |
-| `BASELINE_ENFORCE`                     | `false`                             | Fail the run when a stage exceeds the tolerance                                     |
+| `BASELINE_ENFORCE`                     | `false`                             | Fail the run when a stage exceeds the tolerance or the comparison fails             |
 | `RESOURCE_STATS`                       | see [Results](#results)             | Sample `docker stats`, capture the backend log and count its errors                 |
 
 ## Existing data
@@ -278,9 +278,10 @@ are more than `BASELINE_TOLERANCE` (20 %) and more than `BASELINE_MIN_MS`
 regression. `once` runs are not compared, and a profile or scenario without a
 recorded baseline is reported as such and never fails. A stage in the baseline
 that the run did not measure is listed as missing. Without Node.js the
-comparison is skipped with a warning, and `BASELINE_ENFORCE=true` then fails
-the run. To record a new baseline from a run, for example after an intended
-change or on different hardware:
+comparison is skipped with a warning, and an unreadable baseline or summary is
+reported; `BASELINE_ENFORCE=true` fails the run in both cases. To record a new
+baseline from a run, for example after an intended change or on different
+hardware:
 
 ```bash
 node compare-baseline.mjs --update results/*-smoke-*.json

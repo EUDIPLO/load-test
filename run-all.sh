@@ -51,7 +51,8 @@
 #                         with --external false, unless BASELINE_ENFORCE=true)
 #   BASELINE_TOLERANCE  Allowed p95 increase over baseline.json (default: 0.2)
 #   BASELINE_MIN_MS     Ignore p95 increases of at most this many ms (default: 5)
-#   BASELINE_ENFORCE    Fail the run on a baseline regression (default: false)
+#   BASELINE_ENFORCE    Fail the run on a baseline regression, or when the
+#                         comparison fails or node is missing (default: false)
 #
 # Scenario variables (THINK_TIME_MIN/MAX, REVOKE_RATIO, CREDENTIAL_POOL_SIZE,
 # SEED_SESSIONS, MIXED_*_RATE, ...) are read by k6 from the environment; see
@@ -549,11 +550,12 @@ done
 
 # ---------------------------------------------------------------------------
 # Baseline comparison: p95 per stage against baseline.json. Reports by
-# default; BASELINE_ENFORCE=true turns a regression into a failure. The
-# `once` profile has a single sample per stage and is not compared, and an
+# default; BASELINE_ENFORCE=true turns a regression, a failed
+# comparison or a missing node into a failure. The `once` profile has a single sample per stage and is not compared, and an
 # external target only on request (BASELINE_COMPARE).
 # ---------------------------------------------------------------------------
 BASELINE_FAILED=false
+BASELINE_REASON="p95 regression beyond BASELINE_TOLERANCE"
 if [[ "${K6_PROFILE}" == "once" ]]; then
     :
 elif [[ "${BASELINE_COMPARE}" == "false" ]]; then
@@ -565,6 +567,7 @@ elif ! command -v node &>/dev/null; then
     if [[ "${BASELINE_ENFORCE}" == "true" ]]; then
         echo "  BASELINE_ENFORCE=true needs node, failing the run."
         BASELINE_FAILED=true
+        BASELINE_REASON="comparison not possible without node"
     fi
 else
     summaries=()
@@ -580,9 +583,15 @@ else
         case "${compare_exit}" in
             0) ;;
             1) BASELINE_FAILED=true ;;
-            # A broken summary or baseline file is reported but does not fail
-            # the load test: the thresholds already decided pass or fail.
-            *) echo "WARNING: baseline comparison failed (exit ${compare_exit}); see the output above." ;;
+            # A broken summary or baseline file is reported but only fails the
+            # load test when enforced: otherwise the thresholds decide alone.
+            *)
+                echo "WARNING: baseline comparison failed (exit ${compare_exit}); see the output above."
+                if [[ "${BASELINE_ENFORCE}" == "true" ]]; then
+                    BASELINE_FAILED=true
+                    BASELINE_REASON="comparison failed (exit ${compare_exit})"
+                fi
+                ;;
         esac
         if [[ -n "${GITHUB_STEP_SUMMARY:-}" && -f "${SUMMARY_DIR}/${TIMESTAMP}-${K6_PROFILE}-baseline.md" ]]; then
             cat "${SUMMARY_DIR}/${TIMESTAMP}-${K6_PROFILE}-baseline.md" >> "${GITHUB_STEP_SUMMARY}"
@@ -605,6 +614,6 @@ if [[ ${#FAILED_SCENARIOS[@]} -eq 0 && "${BASELINE_FAILED}" == "false" ]]; then
     exit 0
 else
     [[ ${#FAILED_SCENARIOS[@]} -gt 0 ]] && echo "  FAILED   : ${FAILED_SCENARIOS[*]}"
-    [[ "${BASELINE_FAILED}" == "true" ]] && echo "  BASELINE : p95 regression beyond BASELINE_TOLERANCE"
+    [[ "${BASELINE_FAILED}" == "true" ]] && echo "  BASELINE : ${BASELINE_REASON}"
     exit 1
 fi

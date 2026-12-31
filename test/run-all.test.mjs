@@ -88,6 +88,17 @@ describe('run-all.sh baseline comparison', () => {
         assert.doesNotMatch(both.stdout + typo.stdout + enforceTypo.stdout, /Scenario :/);
     });
 
+    test('a comparison that cannot be done fails the run only when enforced', () => {
+        // Any error of compare-baseline.mjs exits 2, like an unreadable baseline.
+        const broken = { BASELINE_TOLERANCE: 'abc' };
+        const reported = runSuite([], broken);
+        assert.equal(reported.status, 0, reported.stderr);
+        assert.match(reported.stdout, /baseline comparison failed \(exit 2\)/);
+        const enforced = runSuite([], { ...broken, BASELINE_ENFORCE: 'true' });
+        assert.equal(enforced.status, 1);
+        assert.match(enforced.stdout, /BASELINE : comparison failed \(exit 2\)/);
+    });
+
     test('without node an enforced run fails, a skipped comparison does not', () => {
         // node may share a folder with bash, so link only the tools the runner needs.
         const bin = join(dir, 'bin');
@@ -102,6 +113,7 @@ describe('run-all.sh baseline comparison', () => {
         const enforced = runSuite(['--external'], { PATH: bin, BASELINE_ENFORCE: 'true' });
         assert.equal(enforced.status, 1);
         assert.match(enforced.stdout, /needs node, failing the run/);
+        assert.match(enforced.stdout, /BASELINE : comparison not possible without node/);
         const skipped = runSuite(['--external'], { PATH: bin });
         assert.equal(skipped.status, 0, skipped.stderr);
         assert.doesNotMatch(skipped.stdout, /node not found/);
