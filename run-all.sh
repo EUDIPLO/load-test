@@ -47,6 +47,8 @@
 #                         the stack's log to compose.log (default: true when
 #                         the target is the local stack, started by the
 #                         runner or already running)
+#   BASELINE_COMPARE    Compare the p95 values with baseline.json (default: true;
+#                         with --external false, unless BASELINE_ENFORCE=true)
 #   BASELINE_TOLERANCE  Allowed p95 increase over baseline.json (default: 0.2)
 #   BASELINE_MIN_MS     Ignore p95 increases of at most this many ms (default: 5)
 #   BASELINE_ENFORCE    Fail the run on a baseline regression (default: false)
@@ -167,6 +169,35 @@ case "${SKIP_HEALTH_CHECK}" in
         exit 1
         ;;
 esac
+
+# baseline.json holds figures of the local stack on a GitHub-hosted runner,
+# which say nothing about another deployment. Enforcing asks for the comparison.
+BASELINE_ENFORCE="${BASELINE_ENFORCE:-false}"
+case "${BASELINE_ENFORCE}" in
+    true|false) ;;
+    *)
+        echo "ERROR: BASELINE_ENFORCE must be 'true' or 'false'." >&2
+        exit 1
+        ;;
+esac
+if [[ -z "${BASELINE_COMPARE:-}" ]]; then
+    if [[ "${EXTERNAL_TARGET}" == "true" && "${BASELINE_ENFORCE}" != "true" ]]; then
+        BASELINE_COMPARE=false
+    else
+        BASELINE_COMPARE=true
+    fi
+fi
+case "${BASELINE_COMPARE}" in
+    true|false) ;;
+    *)
+        echo "ERROR: BASELINE_COMPARE must be 'true' or 'false'." >&2
+        exit 1
+        ;;
+esac
+if [[ "${BASELINE_COMPARE}" == "false" && "${BASELINE_ENFORCE}" == "true" ]]; then
+    echo "ERROR: BASELINE_ENFORCE=true needs the comparison; remove BASELINE_COMPARE=false." >&2
+    exit 1
+fi
 
 if [[ "${FORCE_ONCE}" == "true" ]]; then
     K6_PROFILE="once"
@@ -519,17 +550,23 @@ done
 # ---------------------------------------------------------------------------
 # Baseline comparison: p95 per stage against baseline.json. Reports by
 # default; BASELINE_ENFORCE=true turns a regression into a failure. The
-# `once` profile has a single sample per stage and is not compared.
+# `once` profile has a single sample per stage and is not compared, and an
+# external target only on request (BASELINE_COMPARE).
 # ---------------------------------------------------------------------------
 BASELINE_FAILED=false
-if [[ "${K6_PROFILE}" != "once" ]] && ! command -v node &>/dev/null; then
+if [[ "${K6_PROFILE}" == "once" ]]; then
+    :
+elif [[ "${BASELINE_COMPARE}" == "false" ]]; then
+    echo ""
+    echo "Baseline comparison skipped; set BASELINE_COMPARE=true to compare with baseline.json."
+elif ! command -v node &>/dev/null; then
     echo ""
     echo "WARNING: node not found; baseline comparison skipped."
-    if [[ "${BASELINE_ENFORCE:-false}" == "true" ]]; then
+    if [[ "${BASELINE_ENFORCE}" == "true" ]]; then
         echo "  BASELINE_ENFORCE=true needs node, failing the run."
         BASELINE_FAILED=true
     fi
-elif [[ "${K6_PROFILE}" != "once" ]]; then
+else
     summaries=()
     for scenario in "${RUN_SCENARIOS[@]}"; do
         f="${SUMMARY_DIR}/${TIMESTAMP}-${K6_PROFILE}-${scenario}.json"

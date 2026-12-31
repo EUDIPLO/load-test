@@ -222,6 +222,7 @@ made in setup are not part of the per-stage latencies.
 | `CLEAN_RESULTS`                        | `true`                              | Delete earlier results before the run (`false` in the image)                        |
 | `PAUSE_BETWEEN`                        | `5`                                 | Seconds between scenarios (`--once` sets 0)                                         |
 | `PROMETHEUS_RW_URL`                    | -                                   | Also push k6 metrics to a Prometheus remote-write endpoint                          |
+| `BASELINE_COMPARE`                     | `true`, `false` with `--external`   | Compare the p95 values with the baseline (see [Results](#results))                  |
 | `BASELINE_TOLERANCE`                   | `0.2`                               | Allowed p95 increase over the baseline                                              |
 | `BASELINE_MIN_MS`                      | `5`                                 | Ignore p95 increases of at most this many milliseconds                              |
 | `BASELINE_ENFORCE`                     | `false`                             | Fail the run when a stage exceeds the tolerance                                     |
@@ -254,10 +255,10 @@ and profile in the file name:
 | `…-docker-stats.jsonl` | `docker stats` samples of the stack, with `RESOURCE_STATS` (see below) |
 | `…-backend.log`        | The backend's log lines during the scenario, with `RESOURCE_STATS`     |
 
-Once per run, except with `once`, the runner also writes `…-baseline.md` with
-the baseline comparison, and with `RESOURCE_STATS` the whole log of the stack
-as `compose.log`. The runner also writes `compose.log` when the stack it started
-does not become healthy.
+Once per run, the runner also writes `…-baseline.md` with the baseline
+comparison, unless that is skipped (see below), and with `RESOURCE_STATS` the
+whole log of the stack as `compose.log`. The runner also writes `compose.log`
+when the stack it started does not become healthy.
 
 When the target is the local stack, whether the runner started it or found it
 running, the runner samples `docker stats` during each scenario. The Markdown
@@ -286,7 +287,26 @@ node compare-baseline.mjs --update results/*-smoke-*.json
 ```
 
 Baselines depend on the hardware and the resource limits; compare runs from the
-same environment.
+same environment. The committed values cover the `smoke` profile and come from
+the local stack with its default limits on a GitHub-hosted `ubuntu-latest`
+runner, so on other hardware a reported regression may only mean a slower
+machine.
+
+For the same reason, runs with `--external`, and so all runs of the image, are
+not compared by default. To compare a deployment with its own earlier runs,
+record a baseline from one of them as above and set `BASELINE_COMPARE=true`.
+Record every scenario you compare; the others keep the committed values.
+`BASELINE_ENFORCE=true` also turns the comparison on, and is refused together
+with `BASELINE_COMPARE=false`.
+
+Without a checkout, record the baseline with the image and mount it for later
+runs with `-v "$PWD/results/baseline.json:/suite/baseline.json:ro"`:
+
+```bash
+docker run --rm --entrypoint node -v "$PWD/results:/suite/results" \
+  ghcr.io/eudiplo/load-test:1 compare-baseline.mjs --update \
+  --baseline results/baseline.json results/*-smoke-*.json
+```
 
 To see the backend side of a run, start EUDIPLO's
 [monitoring stack](https://docs.eudiplo.com/operate/monitoring) and set
@@ -322,8 +342,9 @@ npm test
 ```
 
 runs the unit tests of the profiles, thresholds, wallet cryptography, operator
-adapter, summaries and baseline comparison with Node.js; no k6, backend or
-dependency is needed. `test/shims` replaces the k6 modules.
+adapter, summaries and baseline comparison with Node.js, and of the runner's
+baseline settings with bash; no k6, backend or dependency is needed.
+`test/shims` replaces the k6 modules.
 
 | Path                  | Content                                                              |
 | --------------------- | -------------------------------------------------------------------- |
