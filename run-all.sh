@@ -550,9 +550,9 @@ done
 
 # ---------------------------------------------------------------------------
 # Baseline comparison: p95 per stage against baseline.json. Reports by
-# default; BASELINE_ENFORCE=true turns a regression, a failed
-# comparison or a missing node into a failure. The `once` profile has a single sample per stage and is not compared, and an
-# external target only on request (BASELINE_COMPARE).
+# default; BASELINE_ENFORCE=true turns a regression, a failed comparison or a
+# missing node into a failure. The `once` profile has a single sample per stage
+# and is not compared, and an external target only on request (BASELINE_COMPARE).
 # ---------------------------------------------------------------------------
 BASELINE_FAILED=false
 BASELINE_REASON="p95 regression beyond BASELINE_TOLERANCE"
